@@ -1,0 +1,56 @@
+name: Build DxDHub (1.21.1)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: unzip -q ./*.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12.1
+
+      - name: Download Yarn mappings
+        working-directory: dxdhub
+        run: |
+          YARN=$(grep '^yarn_mappings=' gradle.properties | cut -d= -f2)
+          echo "Yarn: $YARN"
+          curl -fL -o yarn.jar "https://maven.fabricmc.net/net/fabricmc/yarn/${YARN}/yarn-${YARN}-mergedv2.jar"
+          unzip -p yarn.jar mappings/mappings.tiny > mappings.tiny
+
+      - name: Remap intermediary to Yarn
+        working-directory: dxdhub
+        run: python tools/remap_source.py --mappings mappings.tiny --src intermediary-src --dst src/main/java --report remap_report.txt
+
+      - name: Build
+        working-directory: dxdhub
+        run: gradle build --stacktrace
+
+      - name: Upload remap report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remap-report
+          path: dxdhub/remap_report.txt
+
+      - name: Upload mod jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: DxDHub-1.21.1
+          path: dxdhub/build/libs/*.jar
